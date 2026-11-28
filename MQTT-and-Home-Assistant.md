@@ -7,7 +7,9 @@ immediately, without a restart (the MQTT client reconnects).
 
 The lamp publishes **MQTT discovery** using the **JSON schema**:
 
-- topic: `homeassistant/light/vesemir_<mac>/config` (retained)
+- topic: `homeassistant/light/vesemir_<mac>_rgb/config` (retained)
+- on every connect the lamp clears discovery configs of older firmware
+  versions, so Home Assistant removes those entities by itself
 - `supported_color_modes: ["rgb"]`, `brightness: true`, effect list
 - availability through `<topic>/availability` (`online` / `offline`, LWT)
 
