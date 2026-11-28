@@ -1,12 +1,12 @@
 **[[Vesemir Lamp|Home]]**
 
-- [[Sprzęt|Sprzet]]
-- [[Pierwsze uruchomienie|Pierwsze-uruchomienie]]
-- [[Interfejs WWW|Interfejs-WWW]]
-- [[MQTT i Home Assistant|MQTT-i-Home-Assistant]]
-- [[Firmware – architektura|Firmware]]
-- [[Budowanie i wgrywanie|Budowanie-i-wgrywanie]]
-- [[Konsola szeregowa|Konsola-szeregowa]]
-- [[Rozwiązywanie problemów|Rozwiazywanie-problemow]]
+- [[Hardware]]
+- [[Getting started|Getting-Started]]
+- [[Web interface|Web-Interface]]
+- [[MQTT and Home Assistant|MQTT-and-Home-Assistant]]
+- [[Firmware architecture|Firmware-Architecture]]
+- [[Building and flashing|Building-and-Flashing]]
+- [[Serial console|Serial-Console]]
+- [[Troubleshooting]]
 
-[Repozytorium](https://github.com/pacholektomasz-lgtm/Vesemir-Lamp)
+[Repository](https://github.com/pacholektomasz-lgtm/Vesemir-Lamp)
