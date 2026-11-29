@@ -15,12 +15,111 @@ Code: [`firmware/`](https://github.com/pacholektomasz-lgtm/Vesemir-Lamp/tree/mai
 | `console` | – | 2 | commands over USB |
 | `Tmr Svc` | – | – | delayed write of the LED state to NVS |
 
+## Block diagram
+
+Data flow: every input task changes the shared state, and the state change
+fans out to the consumers. Nobody but the `led` task touches the LEDs.
+
+```mermaid
+flowchart LR
+  subgraph EXT["Outside world"]
+    BROWSER["Browser / phone"]
+    BROKER["MQTT broker<br/>⇄ Home Assistant"]
+    PC["PC on USB-C<br/>idf.py / terminal"]
+  end
+
+  subgraph IN["Input tasks"]
+    HTTPD["<b>httpd</b><br/>web_server<br/>web UI · REST · OTA"]
+    MQTT["<b>mqtt_task</b><br/>mqtt_manager<br/>commands · HA discovery"]
+    CONSOLE["<b>console</b><br/>serial commands"]
+  end
+
+  STATE{{"<b>app_state</b><br/>LedState + DeviceConfig<br/>FreeRTOS mutex"}}
+
+  subgraph OUT["Output tasks"]
+    LED["<b>led</b><br/>led_control<br/>effects · blinks · restart"]
+    TMR["<b>Tmr Svc</b><br/>save 3 s after<br/>the last change"]
+  end
+
+  subgraph HW["ESP32-S3 hardware"]
+    LEDS["RMT → 8 × WS2812B<br/>GPIO38"]
+    FLASH[("Flash<br/>NVS · SPIFFS · app0/app1")]
+  end
+
+  BROWSER -- "HTTP" --> HTTPD
+  BROKER -- "set/…" --> MQTT
+  PC -- "commands" --> CONSOLE
+
+  HTTPD -- "update_led()" --> STATE
+  MQTT -- "update_led()" --> STATE
+  CONSOLE -- "update_led()" --> STATE
+
+  STATE -- "queue msg" --> LED
+  STATE -- "xTimerReset" --> TMR
+  STATE -. "listener: publish state/…" .-> MQTT
+
+  LED --> LEDS
+  TMR -- "storage: NVS" --> FLASH
+  HTTPD -. "OTA image" .-> FLASH
 ```
-          ┌────────── app_state (mutex) ──────────┐
- httpd ──►│ LedState: r,g,b,brightness,on,effect  │──► listeners:
- mqtt  ──►│ DeviceConfig: Wi-Fi, MQTT, names, MAC │     • led   (queue → render)
- console─►│                                       │     • mqtt  (publish state)
-          └───────────────────────────────────────┘     • timer (NVS write after 3 s)
+
+## Network side
+
+Wi-Fi events arrive in the system event task, which has a small stack – the
+handlers only set flags and wake `wifi_sup`, which does the actual work.
+
+```mermaid
+flowchart LR
+  RADIO["Wi-Fi radio<br/>STA + AP"] -- "events" --> SYSEVT["<b>sys_evt</b><br/>event loop<br/>sets flags only"]
+  SYSEVT -- "xTaskNotify" --> WIFI["<b>wifi_sup</b><br/>wifi_manager<br/>reconnect · setup AP · scan"]
+  WIFI -- "esp_wifi_*" --> RADIO
+  WIFI -- "AP started" --> DNS["<b>dns</b><br/>captive_dns"]
+  WIFI -- "status blinks" --> LED["<b>led</b> task"]
+  PHONE["Phone on<br/>esp32-lamp"] -- "DNS :53" --> DNS
+  PHONE -- "HTTP → 192.168.0.1" --> HTTPD["<b>httpd</b>"]
+  HTTPD -- "scan results" --> WIFI
+```
+
+## What happens when you move a slider
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant B as Browser
+  participant H as httpd
+  participant S as app_state (mutex)
+  participant L as led task
+  participant M as mqtt_task
+  participant T as Tmr Svc
+  participant N as NVS
+
+  B->>H: POST /saveled r,g,b,brightness
+  H->>S: update_led(fn)
+  Note over S: lock → change copy → unlock
+  S-->>L: queue: StateChanged
+  S-->>M: enqueue state/json, state/* (retained)
+  S-->>T: xTimerReset(3 s)
+  H-->>B: 200 "LED saved"
+  L->>L: read state copy, render frame (RMT)
+  M->>M: send to broker → Home Assistant updates
+  Note over T: no more changes for 3 s
+  T->>N: save_led() – one flash write
+```
+
+## Wi-Fi supervisor
+
+```mermaid
+stateDiagram-v2
+  state "Setup AP (esp32-lamp, 192.168.0.1)" as SetupAP
+  state "AP + STA (setup AP on, still retrying)" as APplusSTA
+  [*] --> Connecting: saved Wi-Fi
+  [*] --> SetupAP: no saved Wi-Fi
+  Connecting --> Connected: GOT_IP (blink green)
+  Connecting --> Connecting: retry, back-off 2 → 30 s
+  Connecting --> APplusSTA: 30 s without Wi-Fi (blink red)
+  Connected --> Connecting: disconnected
+  APplusSTA --> Connected: GOT_IP, AP off after 60 s with no AP clients
+  SetupAP --> [*]: Wi-Fi saved → restart
 ```
 
 ### Design rules
